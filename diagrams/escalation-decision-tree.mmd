@@ -1,0 +1,42 @@
+%% Escalation Decision Tree (synthetic)
+%% Local LLM failure -> classification gate -> consent -> cloud LLM -> output gate.
+%% SECRET path is silent-deny: NEVER offer the consent card.
+flowchart TD
+    L([Local LLM Invocation<br/>vLLM AWQ INT4 @ port 8080]):::local --> FD{Failure Detector}:::detect
+    FD -- success --> OUT([Local Response<br/>-> Output Gate]):::ok
+    FD -- failure --> FM[Failure Mode<br/>timeout | 5xx | empty<br/>tool-loop | malformed | unreachable]:::fail
+    FM --> CLS{Re-classify<br/>final query + last turn}:::policy
+    CLS -- SECRET --> SD([Silent Deny<br/>generic error message<br/>NO consent card]):::deny
+    CLS -- CONFIDENTIAL --> CC[/Consent Card<br/>3 buttons<br/>vendor: Anthropic Claude<br/>model: Sonnet 4.5/]:::consent
+    CLS -- INTERNAL --> CC
+    CC -- Approve --> S1[Mint consent_token<br/>ULID, ttl=600s<br/>DDB Stream NEW_IMAGE]:::step
+    CC -- Cancel --> CX([User Cancellation<br/>audit: consent_denied]):::deny
+    CC -- Pivot --> PV([Fresh request_id<br/>original query abandoned<br/>new prompt accepted]):::user
+    S1 --> S2[Sanitize history<br/>strip prior turns<br/>preserve REDACTED spans]:::step
+    S2 --> S3[Redactor<br/>strict cloud-bound mode<br/>PII -> REDACTED]:::step
+    S3 --> S4[/Cloud LLM Invocation<br/>read_timeout=240s<br/>connect_timeout=10s/]:::cloud
+    S4 -- 5xx | timeout --> CF([Cloud Failure<br/>fallback message<br/>audit: external_failed]):::deny
+    S4 -- 200 OK --> S5[Output Gate<br/>re-classify response<br/>re-redact if needed]:::step
+    S5 -- DENY --> OD([Output Denied<br/>audit: output_gate_denied]):::deny
+    S5 -- ALLOW --> S6[Truncate if >3000 tokens<br/>head 1500 + tail 1500<br/>full text -> S3 offload]:::step
+    S6 --> S7[Append to session<br/>source=external_ai<br/>source_meta vendor+model]:::step
+    S7 --> RESP([User Response<br/>badge: External AI Claude Sonnet 4.5]):::ok
+    %% Audit fan-out (every decision is logged)
+    FD -.-> AUD[(Escalation Audit<br/>S3 cold prefix<br/>+ DDB hot 7d<br/>+ OS warm 90d)]:::audit
+    CLS -.-> AUD
+    CC -.-> AUD
+    S1 -.-> AUD
+    S4 -.-> AUD
+    S5 -.-> AUD
+    S7 -.-> AUD
+    classDef local fill:#E8F1FA,stroke:#1F4E79,stroke-width:1px,color:#1F4E79;
+    classDef cloud fill:#DEEBF7,stroke:#2E75B6,stroke-width:1px,color:#1F3864;
+    classDef detect fill:#FFF4CE,stroke:#9B6E00,stroke-width:1px,color:#9B6E00;
+    classDef policy fill:#FFF4CE,stroke:#9B6E00,stroke-width:1px,color:#9B6E00;
+    classDef fail fill:#F8CBAD,stroke:#843C0C,stroke-width:1px,color:#843C0C;
+    classDef consent fill:#FBE5D6,stroke:#C55A11,stroke-width:1px,color:#C55A11;
+    classDef step fill:#E8F1FA,stroke:#1F4E79,stroke-width:1px,color:#1F4E79;
+    classDef user fill:#F2F2F2,stroke:#404040,stroke-width:1px,color:#404040;
+    classDef ok fill:#E2EFDA,stroke:#385723,stroke-width:1px,color:#385723;
+    classDef deny fill:#F8CBAD,stroke:#843C0C,stroke-width:1px,color:#843C0C;
+    classDef audit fill:#E2EFDA,stroke:#385723,stroke-width:1px,color:#385723;

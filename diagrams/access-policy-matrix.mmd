@@ -1,0 +1,33 @@
+%% 3-Axis Access Policy Decision Flow (synthetic)
+%% Entity x Domain x Role-Level intersection produces ALLOW / DENY / CHECK.
+flowchart LR
+    Q([Incoming Query]):::input --> P{Policy Engine}:::policy
+    subgraph User_Context [User Context]
+        UE[Entity:<br/>SUB-A | SUB-B | CORP | JV-X]:::user
+        UD[Domain Memberships:<br/>FIN | HR | ENG | OPS | LEGAL | STRAT | SALES]:::user
+        UR[Role Level:<br/>STAFF | LEAD | DEPT | EXEC]:::user
+    end
+    subgraph Query_Context [Query Context]
+        QE[Query Entity<br/>classified at step 3]:::query
+        QD[Query Domain<br/>classified at step 3]:::query
+        QC[Sensitivity:<br/>INTERNAL | CONFIDENTIAL | SECRET]:::query
+    end
+    User_Context --> P
+    Query_Context --> P
+    P --> R1{Rule 1<br/>strat-exec-only}:::rule
+    R1 -- match --> A1([ALLOW]):::allow
+    R1 -- skip --> R2{Rule 2<br/>fin-cross-entity-deny}:::rule
+    R2 -- match --> D1([DENY]):::deny
+    R2 -- skip --> R3{Rule 3<br/>hr-comp-self-only}:::rule
+    R3 -- match --> A2([ALLOW with constraint]):::allow
+    R3 -- skip --> R4{Rule 4<br/>credentials-absolute-deny}:::rule
+    R4 -- match --> D2([DENY<br/>even EXEC]):::deny
+    R4 -- skip --> RD{Rule N<br/>default-deny}:::rule
+    RD --> D3([DENY<br/>fail-closed]):::deny
+    classDef input fill:#F2F2F2,stroke:#404040,stroke-width:1px,color:#404040;
+    classDef policy fill:#E8F1FA,stroke:#1F4E79,stroke-width:1px,color:#1F4E79;
+    classDef user fill:#DEEBF7,stroke:#2E75B6,stroke-width:1px,color:#1F3864;
+    classDef query fill:#FFF4CE,stroke:#9B6E00,stroke-width:1px,color:#7F5F00;
+    classDef rule fill:#FBE5D6,stroke:#C55A11,stroke-width:1px,color:#843C0C;
+    classDef allow fill:#E2EFDA,stroke:#385723,stroke-width:1px,color:#385723;
+    classDef deny fill:#F8CBAD,stroke:#843C0C,stroke-width:1px,color:#843C0C;

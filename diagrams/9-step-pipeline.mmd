@@ -1,0 +1,41 @@
+%% 9-Step Compliance Pipeline (synthetic, code-centric)
+%% Render at: https://mermaid.live or any Mermaid-compatible viewer.
+flowchart TD
+    U([User Request]):::user --> S1
+    S1[1. Identity & Authorization]:::step --> S2
+    S2[2. Input Gate / Sanitization]:::step --> S3
+    S3[3. Sensitivity Classification<br/>keyword + semantic fusion]:::step --> S4
+    S4{4. Policy Decision<br/>3-axis evaluation}:::policy
+    S4 -- DENY --> RD([User Denial Message]):::deny
+    S4 -- ALLOW --> S5
+    S5{5. Routing Decision<br/>local | cloud | deny}:::policy
+    S5 -- LOCAL --> S6L
+    S5 -- CLOUD_PENDING_CONSENT --> CC[/Consent Card<br/>3 buttons/]:::consent
+    S5 -- DENY --> RD
+    CC -- Approve --> S6C
+    CC -- Cancel --> RD
+    CC -- Pivot --> NEW([New Request<br/>fresh request_id]):::user
+    S6L[6. Redactor<br/>local-bound payload]:::step --> S7L
+    S6C[6. Redactor<br/>cloud-bound, strict mode]:::step --> S7C
+    S7L[7. Local LLM<br/>vLLM AWQ INT4]:::step --> S8
+    S7C[7. Cloud LLM<br/>vendor managed]:::step --> S8
+    S8[8. Output Gate<br/>re-classify + redact]:::step --> S9
+    S9[9. Audit Finalization]:::step --> RU([User Response]):::user
+    %% Audit fan-out (every step writes)
+    S1 -.-> AUD[(Audit:<br/>DDB hot 7d<br/>OS warm 90d<br/>S3 cold 7y)]:::audit
+    S2 -.-> AUD
+    S3 -.-> AUD
+    S4 -.-> AUD
+    S5 -.-> AUD
+    S6L -.-> AUD
+    S6C -.-> AUD
+    S7L -.-> AUD
+    S7C -.-> AUD
+    S8 -.-> AUD
+    S9 -.-> AUD
+    classDef step fill:#E8F1FA,stroke:#1F4E79,stroke-width:1px,color:#1F4E79;
+    classDef policy fill:#FFF4CE,stroke:#9B6E00,stroke-width:1px,color:#9B6E00;
+    classDef consent fill:#FBE5D6,stroke:#C55A11,stroke-width:1px,color:#C55A11;
+    classDef audit fill:#E2EFDA,stroke:#385723,stroke-width:1px,color:#385723;
+    classDef user fill:#F2F2F2,stroke:#404040,stroke-width:1px,color:#404040;
+    classDef deny fill:#F8CBAD,stroke:#843C0C,stroke-width:1px,color:#843C0C;

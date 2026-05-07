@@ -1,0 +1,54 @@
+%% Deployment Topology (synthetic)
+%% Single AWS account, single region. CIDRs and account IDs are placeholders.
+%% Account: 111122223333 (synthetic)   Region: us-west-2 (example)
+flowchart TB
+    U([Caller<br/>web-chat | bot | API client]):::user --> APIGW[API Gateway<br/>HTTP API + WAF]:::edge
+    APIGW --> PG[policy-gateway-lambda<br/>Python 3.12<br/>1024MB | 30s]:::lambda
+    subgraph VPC ["VPC 10.0.0.0/16"]
+        direction TB
+        subgraph PUBSUB ["Public Subnet 10.0.1.0/24"]
+            NAT[NAT Gateway]:::netedge
+        end
+        subgraph PRIVA ["Private Subnet A 10.0.10.0/24"]
+            EC2A[EC2 g6e.xlarge<br/>NVIDIA L40S 48GB<br/>vLLM AWQ INT4<br/>port 8080]:::compute
+        end
+        subgraph PRIVB ["Private Subnet B 10.0.11.0/24"]
+            ASG[Auto Scaling Group<br/>schedule 13hr/day]:::compute
+        end
+        subgraph ENDPOINTS ["VPC Endpoints"]
+            VEP1[ddb gateway endpoint]:::vpce
+            VEP2[s3 gateway endpoint]:::vpce
+            VEP3[bedrock-runtime interface]:::vpce
+            VEP4[opensearch interface]:::vpce
+        end
+    end
+    PG -->|invoke local| EC2A
+    PG -->|read/write| DDB1[(DDB consent-tokens<br/>PK consent_token<br/>TTL 10min<br/>PITR + Stream)]:::ddb
+    PG -->|read/write| DDB2[(DDB user-sessions<br/>PK session_id<br/>TTL 24h)]:::ddb
+    PG -->|emit event| SQS[/SQS audit-queue/]:::queue
+    SQS --> AW[audit-writer-lambda<br/>512MB | 10s]:::lambda
+    AW --> DDB3[(DDB audit-recent<br/>TTL 7d)]:::ddb
+    AW --> OS[(OpenSearch<br/>3x t3.medium dev<br/>3x m6g.large prod<br/>retention 90d)]:::os
+    AW --> S3A[(S3 audit-archive<br/>Object Lock 7y<br/>Glacier transitions)]:::s3
+    PG -->|escalation path| EL[escalation-lambda<br/>1024MB | 240s<br/>reserved concurrency 20]:::lambda
+    EL -->|invoke| BR[Cloud LLM<br/>vendor managed<br/>e.g. Anthropic Claude]:::cloud
+    EL -->|offload >3000 tok| S3B[(S3 external-ai-fulltext<br/>presigned GET)]:::s3
+    PG --> RD[redactor-lambda<br/>1024MB | 15s]:::lambda
+    PG -->|read policy| S3C[(S3 policy-config<br/>policies.yaml<br/>versioned)]:::s3
+    %% Stack groupings (5 CFN stacks)
+    %% 1. networking-stack: VPC, subnets, endpoints, NAT
+    %% 2. data-stack: DDB tables (consent-tokens has DeletionPolicy: Retain), S3, OS
+    %% 3. compute-stack: EC2 ASG, launch template
+    %% 4. control-stack: 4 Lambdas, API Gateway, SQS
+    %% 5. observability-stack: CloudWatch dashboards, alarms, log groups
+    classDef user fill:#F2F2F2,stroke:#404040,stroke-width:1px,color:#404040;
+    classDef edge fill:#FFF4CE,stroke:#9B6E00,stroke-width:1px,color:#9B6E00;
+    classDef lambda fill:#E8F1FA,stroke:#1F4E79,stroke-width:1px,color:#1F4E79;
+    classDef netedge fill:#FBE5D6,stroke:#C55A11,stroke-width:1px,color:#C55A11;
+    classDef compute fill:#DEEBF7,stroke:#2E75B6,stroke-width:1px,color:#1F3864;
+    classDef vpce fill:#F2F2F2,stroke:#404040,stroke-width:1px,color:#404040;
+    classDef ddb fill:#E2EFDA,stroke:#385723,stroke-width:1px,color:#385723;
+    classDef queue fill:#FFF4CE,stroke:#9B6E00,stroke-width:1px,color:#9B6E00;
+    classDef os fill:#DEEBF7,stroke:#2E75B6,stroke-width:1px,color:#1F3864;
+    classDef s3 fill:#E2EFDA,stroke:#385723,stroke-width:1px,color:#385723;
+    classDef cloud fill:#FBE5D6,stroke:#C55A11,stroke-width:1px,color:#C55A11;

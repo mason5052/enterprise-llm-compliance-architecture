@@ -1,0 +1,294 @@
+{
+  "_doc": "Sample audit log record for a single request that traverses the full 9-step pipeline plus a consent-driven cloud escalation. All identifiers, timestamps, and payload contents are synthetic. Layout matches docs/06-audit-and-observability.md.",
+  "schema_version": "audit/2026-01-15",
+  "request_id": "01J7K3M4N5P6Q7R8S9T0V1W2X3",
+  "session_id": "01J7K3M4N5P6Q7R8S9T0V1W2X4",
+  "tenant_id": "tenant-acme-prod",
+  "user_id_hash": "sha256:abcd1234ef5678901112131415161718191a1b1c1d1e1f2021222324252627",
+  "policy_version": "1.7.0",
+  "kill_switches_at_request_start": {
+    "ESCALATION_ENABLED": true,
+    "SEMANTIC_CLASSIFIER_ENABLED": true
+  },
+  "events": [
+    {
+      "event_seq": 1,
+      "event_type": "identity_resolved",
+      "ts": "2026-04-22T15:30:41.001Z",
+      "step": 1,
+      "payload": {
+        "auth_method": "oauth2_jwt",
+        "issuer": "iam.example-corp.internal",
+        "user_axis": {
+          "entity": "CORP",
+          "domain": "SALES",
+          "role_level": "LEAD"
+        },
+        "session_age_seconds": 3812
+      }
+    },
+    {
+      "event_seq": 2,
+      "event_type": "input_gate_passed",
+      "ts": "2026-04-22T15:30:41.014Z",
+      "step": 2,
+      "payload": {
+        "raw_query_length_chars": 187,
+        "control_chars_stripped": 0,
+        "encoding_normalized": "utf-8",
+        "rate_limit_state": "ok",
+        "tenant_quota_used_pct": 12.4
+      }
+    },
+    {
+      "event_seq": 3,
+      "event_type": "classified",
+      "ts": "2026-04-22T15:30:41.198Z",
+      "step": 3,
+      "payload": {
+        "final_level": "CONFIDENTIAL",
+        "fusion_rule": "MAX(keyword_axis, semantic_axis)",
+        "keyword_axis": {
+          "level": "CONFIDENTIAL",
+          "score": 25,
+          "match_count": 2,
+          "matches_redacted": [
+            {"category": "financial_confidential", "weight": 20},
+            {"category": "pii", "weight": 5}
+          ]
+        },
+        "semantic_axis": {
+          "status": "OK",
+          "level": "CONFIDENTIAL",
+          "rationale": "internal financial figures with team-level breakdown",
+          "signals": ["financials", "customer-data"],
+          "model_alias": "policy-classifier-v3",
+          "latency_ms": 184
+        },
+        "fail_closed_upgrade_applied": false
+      }
+    },
+    {
+      "event_seq": 4,
+      "event_type": "policy_decided",
+      "ts": "2026-04-22T15:30:41.213Z",
+      "step": 4,
+      "payload": {
+        "decision": "ALLOW",
+        "matching_rule_id": "rule-008-sales-pipeline-lead-plus",
+        "matching_rule_audit_severity": "MEDIUM",
+        "query_axis": {
+          "entity": "CORP",
+          "domain": "SALES",
+          "sensitivity": "CONFIDENTIAL"
+        },
+        "user_axis": {
+          "entity": "CORP",
+          "domain": "SALES",
+          "role_level": "LEAD"
+        },
+        "rules_evaluated": 8,
+        "default_deny_reached": false
+      }
+    },
+    {
+      "event_seq": 5,
+      "event_type": "routed",
+      "ts": "2026-04-22T15:30:41.225Z",
+      "step": 5,
+      "payload": {
+        "route_decision": "LOCAL",
+        "local_health": "OK",
+        "local_endpoint_alias": "vllm-primary",
+        "fallback_chain": ["LOCAL", "CONSENT", "CLOUD"]
+      }
+    },
+    {
+      "event_seq": 6,
+      "event_type": "redacted",
+      "ts": "2026-04-22T15:30:41.247Z",
+      "step": 6,
+      "payload": {
+        "mode": "local_bound",
+        "spans_redacted": 0,
+        "categories": [],
+        "tokens_in": 38,
+        "tokens_out": 38
+      }
+    },
+    {
+      "event_seq": 7,
+      "event_type": "local_failed",
+      "ts": "2026-04-22T15:30:41.802Z",
+      "step": 7,
+      "payload": {
+        "failure_mode": "tool_call_loop",
+        "failure_detail": "tool invocation limit reached (max=8) without final answer",
+        "tokens_consumed": 412,
+        "wall_time_ms": 555,
+        "retry_count": 1
+      }
+    },
+    {
+      "event_seq": 8,
+      "event_type": "classification_recomputed",
+      "ts": "2026-04-22T15:30:42.012Z",
+      "step": 5,
+      "payload": {
+        "trigger": "post_local_failure",
+        "level_unchanged": true,
+        "final_level": "CONFIDENTIAL",
+        "secret_silent_deny_applicable": false
+      }
+    },
+    {
+      "event_seq": 9,
+      "event_type": "consent_card_offered",
+      "ts": "2026-04-22T15:30:42.137Z",
+      "step": 5,
+      "payload": {
+        "consent_token": "01J7K3M4N5P6Q7R8S9T0V1W2X5",
+        "ttl_seconds": 600,
+        "vendor_display": "Anthropic",
+        "model_display": "Claude Sonnet 4.5",
+        "rationale_subtext_hash": "sha256:9988aa776655443322110011223344556677889900aabbccddeeff0011223344"
+      }
+    },
+    {
+      "event_seq": 10,
+      "event_type": "consent_approved",
+      "ts": "2026-04-22T15:30:55.421Z",
+      "step": 5,
+      "payload": {
+        "consent_token": "01J7K3M4N5P6Q7R8S9T0V1W2X5",
+        "user_decision_latency_ms": 13284,
+        "lifecycle_state_transition": "CREATED -> APPROVED",
+        "ddb_stream_record_id": "stream-record-01J7K3M4N5P6Q7R8S9T0"
+      }
+    },
+    {
+      "event_seq": 11,
+      "event_type": "history_sanitized",
+      "ts": "2026-04-22T15:30:55.498Z",
+      "step": 6,
+      "payload": {
+        "prior_turns_stripped": 4,
+        "redacted_spans_preserved": 2,
+        "carry_forward_tokens": 0
+      }
+    },
+    {
+      "event_seq": 12,
+      "event_type": "redacted",
+      "ts": "2026-04-22T15:30:55.612Z",
+      "step": 6,
+      "payload": {
+        "mode": "cloud_bound_strict",
+        "spans_redacted": 2,
+        "categories": ["customer-data", "team-name"],
+        "tokens_in": 38,
+        "tokens_out": 36,
+        "atomic_redacted_spans": true
+      }
+    },
+    {
+      "event_seq": 13,
+      "event_type": "external_invoked",
+      "ts": "2026-04-22T15:30:55.701Z",
+      "step": 7,
+      "payload": {
+        "vendor_display": "Anthropic",
+        "model_display": "Claude Sonnet 4.5",
+        "connect_timeout_seconds": 10,
+        "read_timeout_seconds": 240,
+        "request_tokens": 36,
+        "auth_method": "iam_role"
+      }
+    },
+    {
+      "event_seq": 14,
+      "event_type": "external_completed",
+      "ts": "2026-04-22T15:30:59.847Z",
+      "step": 7,
+      "payload": {
+        "status": "OK",
+        "wall_time_ms": 4146,
+        "response_tokens": 1842,
+        "stop_reason": "end_turn"
+      }
+    },
+    {
+      "event_seq": 15,
+      "event_type": "output_gate_passed",
+      "ts": "2026-04-22T15:30:59.901Z",
+      "step": 8,
+      "payload": {
+        "reclassification_level": "CONFIDENTIAL",
+        "reclassification_unchanged": true,
+        "spans_redacted_in_response": 0,
+        "decision": "ALLOW"
+      }
+    },
+    {
+      "event_seq": 16,
+      "event_type": "session_appended",
+      "ts": "2026-04-22T15:30:59.945Z",
+      "step": 9,
+      "payload": {
+        "session_id": "01J7K3M4N5P6Q7R8S9T0V1W2X4",
+        "source": "external_ai",
+        "source_meta": {
+          "vendor_display": "Anthropic",
+          "model_display": "Claude Sonnet 4.5",
+          "consent_token": "01J7K3M4N5P6Q7R8S9T0V1W2X5",
+          "output_gate_decision": "ALLOW",
+          "truncated": false,
+          "full_text_s3_key": null
+        }
+      }
+    },
+    {
+      "event_seq": 17,
+      "event_type": "audit_finalized",
+      "ts": "2026-04-22T15:30:59.998Z",
+      "step": 9,
+      "payload": {
+        "total_wall_time_ms": 18997,
+        "billable_local_tokens": 412,
+        "billable_external_tokens_in": 36,
+        "billable_external_tokens_out": 1842,
+        "step_breakdown": [
+          {"step": 1, "event": "identity_resolved",        "wall_ms": 13},
+          {"step": 2, "event": "input_gate_passed",        "wall_ms": 13},
+          {"step": 3, "event": "classified",                "wall_ms": 184},
+          {"step": 4, "event": "policy_decided",            "wall_ms": 15},
+          {"step": 5, "event": "routed",                    "wall_ms": 12},
+          {"step": 6, "event": "redacted (local-bound)",    "wall_ms": 22},
+          {"step": 7, "event": "local_failed",              "wall_ms": 555},
+          {"step": 5, "event": "consent_card_offered",      "wall_ms": 335},
+          {"step": 5, "event": "consent_approved",          "wall_ms": 13284},
+          {"step": 6, "event": "history_sanitized",         "wall_ms": 77},
+          {"step": 6, "event": "redacted (cloud-bound)",    "wall_ms": 114},
+          {"step": 7, "event": "external_invoked",          "wall_ms": 89},
+          {"step": 7, "event": "external_completed",        "wall_ms": 4146},
+          {"step": 8, "event": "output_gate_passed",        "wall_ms": 54},
+          {"step": 9, "event": "session_appended",          "wall_ms": 44},
+          {"step": 9, "event": "audit_finalized",           "wall_ms": 53}
+        ],
+        "storage_writes": {
+          "ddb_audit_recent_pk": "01J7K3M4N5P6Q7R8S9T0V1W2X3",
+          "opensearch_index": "audit-2026-04",
+          "s3_archive_key": "logs/audit-archive/2026/04/22/01J7K3M4N5P6Q7R8S9T0V1W2X3.json.gz"
+        }
+      }
+    }
+  ],
+  "_invariants_validated": [
+    "event_seq strictly monotonic from 1 to 17",
+    "every event has request_id, session_id, tenant_id, user_id_hash via record-level inheritance",
+    "no cleartext PII in any payload field",
+    "cloud-bound payload preview never logged at hot tier (only S3 archive at full fidelity)",
+    "classification level monotonic through pipeline (CONFIDENTIAL throughout, no de-escalation)",
+    "consent_token reused across events 9 and 10; lifecycle_state transition recorded"
+  ]
+}

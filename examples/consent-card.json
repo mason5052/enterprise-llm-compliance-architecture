@@ -1,0 +1,151 @@
+{
+  "schema_version": "consent-card/2026-01-15",
+  "envelope": {
+    "kind": "consent_card",
+    "request_id": "01J7K3M4N5P6Q7R8S9T0V1W2X3",
+    "session_id": "01J7K3M4N5P6Q7R8S9T0V1W2X4",
+    "tenant_id": "tenant-acme-prod",
+    "user_id_hash": "sha256:abcd1234ef5678901112131415161718191a1b1c1d1e1f2021222324252627",
+    "created_at": "2026-04-22T15:30:42.137Z",
+    "ttl_seconds": 600,
+    "expires_at": "2026-04-22T15:40:42.137Z"
+  },
+  "consent_token": {
+    "value": "01J7K3M4N5P6Q7R8S9T0V1W2X5",
+    "format": "ULID",
+    "ddb_table": "consent-tokens",
+    "ddb_pk": "consent_token",
+    "stream": "NEW_IMAGE",
+    "pitr_enabled": true,
+    "lifecycle_state": "CREATED"
+  },
+  "trigger": {
+    "reason": "local_failure_with_consentable_classification",
+    "local_failure_mode": "tool_call_loop",
+    "local_failure_detail": "tool invocation limit reached (max=8) without final answer",
+    "retry_attempted": true,
+    "retry_count": 1
+  },
+  "classification_summary": {
+    "final_level": "CONFIDENTIAL",
+    "fusion_rule": "MAX(keyword_axis, semantic_axis)",
+    "keyword_axis": {
+      "level": "CONFIDENTIAL",
+      "score": 25,
+      "matches": [
+        {
+          "category": "financial_confidential",
+          "matched_token": "revenue forecast",
+          "weight": 20
+        },
+        {
+          "category": "pii",
+          "matched_token": "email[: ]+...",
+          "weight": 5
+        }
+      ]
+    },
+    "semantic_axis": {
+      "status": "OK",
+      "level": "CONFIDENTIAL",
+      "rationale": "internal financial figures with team-level breakdown",
+      "signals": ["financials", "customer-data"],
+      "model_alias": "policy-classifier-v3",
+      "latency_ms": 432
+    },
+    "fail_closed_upgrade_applied": false
+  },
+  "card_render": {
+    "title": "External AI assistance available",
+    "subtitle": "Local model could not finish this request. The vendor below can help, but your prompt will be redacted and sent off-site.",
+    "vendor_display": "Anthropic",
+    "model_display": "Claude Sonnet 4.5",
+    "badge_string": "External AI - Anthropic Claude Sonnet 4.5",
+    "rationale_subtext": "Classification: CONFIDENTIAL. Reason: internal financial figures with team-level breakdown.",
+    "buttons": [
+      {
+        "id": "approve",
+        "label_primary": "Send to External AI",
+        "kind": "primary",
+        "action": "POST /messages?consent_token=01J7K3M4N5P6Q7R8S9T0V1W2X5&decision=approve",
+        "side_effects": [
+          "history sanitization (strip prior turns)",
+          "redactor strict cloud-bound mode",
+          "cloud invocation",
+          "output gate re-classification + re-redaction"
+        ]
+      },
+      {
+        "id": "cancel",
+        "label_primary": "Cancel",
+        "kind": "secondary",
+        "action": "POST /messages?consent_token=01J7K3M4N5P6Q7R8S9T0V1W2X5&decision=cancel",
+        "side_effects": [
+          "no cloud invocation",
+          "audit: consent_denied",
+          "user shown generic failure message"
+        ]
+      },
+      {
+        "id": "pivot",
+        "label_primary": "Ask differently",
+        "kind": "tertiary",
+        "action": "POST /messages?consent_token=01J7K3M4N5P6Q7R8S9T0V1W2X5&decision=pivot",
+        "ui_behavior": "open inline text input, abandon original query, post fresh /messages with new prompt and a new request_id",
+        "side_effects": [
+          "no cloud invocation",
+          "audit: consent_pivoted",
+          "fresh request_id minted for the new prompt"
+        ]
+      }
+    ]
+  },
+  "original_query_redacted_preview": "Show last quarter [REDACTED:CUSTOMER] revenue forecast for the [REDACTED:TEAM] org, including margin breakdown.",
+  "redactor_summary": {
+    "spans_redacted": 2,
+    "categories": ["customer-data", "team-name"],
+    "preserve_atomic_redacted_spans_on_truncation": true
+  },
+  "policy_metadata": {
+    "policy_version": "1.7.0",
+    "matching_rule": "rule-008-sales-pipeline-lead-plus",
+    "user_axis": {
+      "entity": "CORP",
+      "domain": "SALES",
+      "role_level": "LEAD"
+    },
+    "query_axis": {
+      "entity": "CORP",
+      "domain": "SALES",
+      "sensitivity": "CONFIDENTIAL"
+    }
+  },
+  "kill_switch_state": {
+    "ESCALATION_ENABLED": true,
+    "SEMANTIC_CLASSIFIER_ENABLED": true
+  },
+  "audit_breadcrumbs": [
+    {
+      "event_type": "local_failed",
+      "ts": "2026-04-22T15:30:41.802Z",
+      "event_seq": 7
+    },
+    {
+      "event_type": "classification_recomputed",
+      "ts": "2026-04-22T15:30:42.012Z",
+      "event_seq": 8
+    },
+    {
+      "event_type": "consent_card_offered",
+      "ts": "2026-04-22T15:30:42.137Z",
+      "event_seq": 9
+    }
+  ],
+  "notes": [
+    "If classification_summary.final_level == SECRET, this card MUST NOT be rendered.",
+    "Server returns envelope.kind = 'local_failure_no_offer' with a generic failure message instead.",
+    "consent_token expires 600 seconds after envelope.created_at.",
+    "Pivot button never invokes the cloud LLM.",
+    "Cancel button never invokes the cloud LLM."
+  ]
+}

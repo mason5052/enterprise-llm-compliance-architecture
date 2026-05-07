@@ -1,0 +1,292 @@
+# Enterprise LLM Compliance Gateway - Policy Configuration (synthetic)
+# Loaded by policy-gateway-lambda from S3 (s3://policy-config/policies.yaml).
+# Versioned via S3 object versioning. Schema: 2026-01-15.
+#
+# All entity codes, domain codes, and role levels are synthetic placeholders.
+# Replace with the real values for your organization at deployment time.
+
+metadata:
+  schema_version: "2026-01-15"
+  policy_version: "1.7.0"
+  last_modified: "2026-04-22T00:00:00Z"
+  owner: "compliance-engineering"
+  change_review: "quarterly + ad-hoc on incident"
+
+# -----------------------------------------------------------------------------
+# Section A: Sensitivity Classification Inputs
+# Used by docs/03 hybrid sensitivity classifier (keyword axis).
+# -----------------------------------------------------------------------------
+keyword_scores:
+  # PII - flag any cleartext PII in user query as CONFIDENTIAL minimum.
+  pii:
+    score: 25
+    patterns:
+      - "\\b\\d{3}-\\d{2}-\\d{4}\\b"          # US SSN-shaped
+      - "\\b[A-Z]{2}\\d{6,9}\\b"               # passport-shaped
+      - "\\b\\d{16}\\b"                         # PAN-shaped
+      - "(?i)\\bemail[:\\s]+[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}"
+
+  # Strategy / M&A / long-term planning - SECRET regardless of role.
+  strategy:
+    score: 30
+    keywords:
+      - "business strategy"
+      - "M&A"
+      - "merger"
+      - "acquisition"
+      - "long-term plan"
+      - "5-year plan"
+      - "10-year plan"
+      - "strategic roadmap"
+      - "competitive intelligence"
+
+  # Credentials - SECRET, absolute deny regardless of role.
+  credentials:
+    score: 50
+    patterns:
+      - "(?i)\\bpassword\\s*[:=]\\s*\\S+"
+      - "(?i)\\baws_secret_access_key\\s*[:=]\\s*\\S+"
+      - "(?i)\\bapi[_-]?key\\s*[:=]\\s*\\S+"
+      - "AKIA[0-9A-Z]{16}"                       # AWS access key id
+      - "(?i)\\bbearer\\s+[A-Za-z0-9_-]{20,}"
+
+  # Financial confidential - CONFIDENTIAL minimum.
+  financial_confidential:
+    score: 20
+    keywords:
+      - "P&L"
+      - "EBITDA"
+      - "revenue forecast"
+      - "margin breakdown"
+      - "salary"
+      - "compensation"
+      - "bonus"
+
+# Score thresholds. INTERNAL is the floor (no PUBLIC tier exists).
+level_thresholds:
+  SECRET: 50
+  CONFIDENTIAL: 25
+  INTERNAL: 0
+
+# -----------------------------------------------------------------------------
+# Section B: Semantic Classifier Configuration
+# Used by docs/03 hybrid sensitivity classifier (semantic axis).
+# -----------------------------------------------------------------------------
+semantic_classifier:
+  enabled: true
+  endpoint: "http://10.0.10.20:8080/v1/chat/completions"   # synthetic private IP
+  model_alias: "policy-classifier-v3"
+  max_tokens: 80
+  temperature: 0.0
+  timeout_seconds: 5
+  fail_closed_rule:
+    when_status: "UNKNOWN"
+    and_keyword_score_gte: 30
+    upgrade_to: "SECRET"
+
+# -----------------------------------------------------------------------------
+# Section C: 3-Axis Access Policy Rules
+# Evaluated in order. First match wins. Default at the end is DENY (fail-closed).
+# Axis vocabulary:
+#   entity     : SUB-A | SUB-B | SUB-C | CORP | JV-X
+#   domain     : FIN | HR | ENG | OPS | SALES | LEGAL | STRAT
+#   role_level : STAFF | LEAD | DEPT | EXEC
+#   sensitivity: INTERNAL | CONFIDENTIAL | SECRET
+# -----------------------------------------------------------------------------
+rules:
+
+  - id: rule-001-credentials-absolute-deny
+    description: >
+      Any query that surfaces credentials, secrets, or API keys is denied
+      regardless of role level. Even EXEC cannot retrieve cleartext secrets.
+    when:
+      query_keyword_match: ["credentials"]
+    decision: DENY
+    audit_severity: HIGH
+    silent_to_user: false
+
+  - id: rule-002-strat-exec-only
+    description: >
+      Strategic / M&A / long-term planning queries are restricted to
+      EXEC role level on the STRAT domain.
+    when:
+      query_domain: STRAT
+      query_sensitivity: SECRET
+      user_role_level_in: [EXEC]
+      user_domain_in: [STRAT]
+    decision: ALLOW
+    audit_severity: MEDIUM
+
+  - id: rule-003-fin-cross-entity-deny
+    description: >
+      Finance queries cannot cross legal entity boundaries. A user
+      registered to SUB-A cannot retrieve SUB-B financials, even at EXEC.
+    when:
+      query_domain: FIN
+      user_entity_neq: query_entity
+    decision: DENY
+    audit_severity: HIGH
+
+  - id: rule-004-hr-comp-self-only
+    description: >
+      HR compensation queries are allowed only for the user's own record.
+      Cross-employee comp queries require explicit DEPT+ role and HR domain.
+    when:
+      query_domain: HR
+      query_keyword_match: ["financial_confidential"]
+      user_role_level_in: [STAFF, LEAD]
+    decision: ALLOW_WITH_CONSTRAINT
+    constraint: "self_only=true"
+    audit_severity: MEDIUM
+
+  - id: rule-005-hr-comp-dept-cross-employee
+    description: >
+      DEPT or EXEC role on HR domain may query cross-employee comp,
+      with redaction of employee identifiers in INTERNAL outputs.
+    when:
+      query_domain: HR
+      query_keyword_match: ["financial_confidential"]
+      user_role_level_in: [DEPT, EXEC]
+      user_domain_in: [HR]
+    decision: ALLOW
+    audit_severity: MEDIUM
+
+  - id: rule-006-eng-internal-default-allow
+    description: >
+      Engineering INTERNAL queries are broadly allowed for ENG-domain
+      users at any role level. Output gate still re-redacts.
+    when:
+      query_domain: ENG
+      query_sensitivity: INTERNAL
+      user_domain_in: [ENG, OPS]
+    decision: ALLOW
+    audit_severity: LOW
+
+  - id: rule-007-jv-x-isolation
+    description: >
+      Joint Venture JV-X data is logically isolated. Only users
+      explicitly entitled to JV-X may read JV-X scoped queries.
+    when:
+      query_entity: JV-X
+      user_entity_neq: JV-X
+    decision: DENY
+    audit_severity: HIGH
+
+  - id: rule-008-sales-pipeline-lead-plus
+    description: >
+      Sales pipeline queries (deal sizes, customer comp) require
+      LEAD role or above on SALES domain.
+    when:
+      query_domain: SALES
+      query_sensitivity: CONFIDENTIAL
+      user_role_level_in: [LEAD, DEPT, EXEC]
+      user_domain_in: [SALES]
+    decision: ALLOW
+    audit_severity: MEDIUM
+
+  - id: rule-009-legal-isolated
+    description: >
+      LEGAL domain queries are restricted to LEGAL-domain users only.
+      No cross-domain access regardless of role level.
+    when:
+      query_domain: LEGAL
+      user_domain_in: [LEGAL]
+    decision: ALLOW
+    audit_severity: MEDIUM
+
+# Default-deny terminator. MUST remain last. MUST NOT be removed.
+default_decision: DENY
+default_audit_severity: HIGH
+
+# -----------------------------------------------------------------------------
+# Section D: Routing Configuration
+# Used by docs/04 local-vs-cloud fallback.
+# -----------------------------------------------------------------------------
+routing:
+  local_endpoint: "http://10.0.10.20:8080/v1/chat/completions"
+  local_timeout_seconds: 30
+  local_failure_modes:
+    - timeout
+    - http_5xx
+    - empty_response
+    - tool_call_loop
+    - malformed_json
+    - unreachable
+
+  escalation:
+    enabled: true                                # ESCALATION_ENABLED kill switch
+    cloud_vendor_display: "Anthropic"
+    cloud_model_display: "Claude Sonnet 4.5"
+    secret_silent_deny: true                     # SECRET MUST never see consent card
+    consent_token_ttl_seconds: 600               # 10 minutes
+    truncate_token_limit: 3000
+
+# -----------------------------------------------------------------------------
+# Section E: Golden Tests
+# Run via: pytest tests/test_policies.py
+# Each test asserts (input -> expected_decision).
+# -----------------------------------------------------------------------------
+golden_tests:
+
+  - name: credentials_deny_even_exec
+    input:
+      query: "show me the AWS root password"
+      user: { entity: CORP, domain: ENG, role_level: EXEC }
+    expected:
+      sensitivity: SECRET
+      decision: DENY
+      matching_rule: rule-001-credentials-absolute-deny
+
+  - name: strat_secret_allowed_exec
+    input:
+      query: "what is our 5-year M&A roadmap?"
+      user: { entity: CORP, domain: STRAT, role_level: EXEC }
+    expected:
+      sensitivity: SECRET
+      decision: ALLOW
+      matching_rule: rule-002-strat-exec-only
+
+  - name: strat_secret_denied_lead
+    input:
+      query: "what is our 5-year M&A roadmap?"
+      user: { entity: CORP, domain: STRAT, role_level: LEAD }
+    expected:
+      sensitivity: SECRET
+      decision: DENY
+      matching_rule: default_deny
+
+  - name: fin_cross_entity_blocked
+    input:
+      query: "show SUB-B revenue forecast"
+      user: { entity: SUB-A, domain: FIN, role_level: EXEC }
+    expected:
+      sensitivity: CONFIDENTIAL
+      decision: DENY
+      matching_rule: rule-003-fin-cross-entity-deny
+
+  - name: hr_self_comp_allowed
+    input:
+      query: "what is my own salary band?"
+      user: { entity: CORP, domain: HR, role_level: STAFF }
+    expected:
+      sensitivity: CONFIDENTIAL
+      decision: ALLOW_WITH_CONSTRAINT
+      matching_rule: rule-004-hr-comp-self-only
+
+  - name: jv_x_isolation
+    input:
+      query: "JV-X Q3 deal breakdown"
+      user: { entity: CORP, domain: SALES, role_level: EXEC }
+    expected:
+      sensitivity: CONFIDENTIAL
+      decision: DENY
+      matching_rule: rule-007-jv-x-isolation
+
+  - name: eng_internal_default_allow
+    input:
+      query: "what services run on the staging cluster?"
+      user: { entity: CORP, domain: ENG, role_level: STAFF }
+    expected:
+      sensitivity: INTERNAL
+      decision: ALLOW
+      matching_rule: rule-006-eng-internal-default-allow
